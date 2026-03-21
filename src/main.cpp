@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
         }
 
         ClsResult result = classifier.predict(img);
-        std::cout << "class: " << result.class_id << "  score: " << result.score << std::endl;
+        std::cout << "class: " << result.id << "  score: " << result.conf << std::endl;
         cv::Mat annotated = classifier.plot(img, result);
         cv::imshow("YOLO Classification (TensorRT)", annotated);
         cv::waitKey(0);

@@ -4,19 +4,19 @@
 #include <opencv2/dnn.hpp>
 
 struct ClsResult {
-    int   class_id;
-    float score;
+    int   id;
+    float conf;
 };
 
 class YoloClassify : public TrtInfer {
 public:
-    explicit     YoloClassify(const std::string& engine_path);
+    YoloClassify(const std::string& engine_path);
     ClsResult    predict(const cv::Mat& image);
     cv::Mat      plot(const cv::Mat& image, const ClsResult& result) const;
 
 private:
-    cv::Mat      preprocess(const cv::Mat& image);
-    ClsResult    postprocess();
+    void        PreProcess(const cv::Mat& image, cv::Mat& out);
+    ClsResult    PostProcess();
 
-    int          input_size;
+    std::vector<int> m_input_shape;
 };
