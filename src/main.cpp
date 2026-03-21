@@ -11,15 +11,15 @@ int main(int argc, char** argv) {
     const std::string image_path = argv[2];
 
     try {
-        YOLO segment(engine_path, 0.25f, 0.7f);
+        YOLO yolo(engine_path, 0.25f, 0.7f);
         cv::Mat img = cv::imread(image_path);
         if (img.empty()) {
             std::cerr << "Cannot read image: " << image_path << std::endl;
             return 1;
         }
-        auto results = segment.classify(img);
-        cv::Mat annotated = segment.plot(img, results);
-        cv::imshow("YOLO Segmentation (TensorRT)", annotated);
+        auto results = yolo.detect(img);
+        cv::Mat annotated = yolo.plot(img, results);
+        cv::imshow("YOLO Detection (TensorRT)", annotated);
         cv::waitKey(0);
         cv::destroyAllWindows();
     } catch (const std::exception& e) {

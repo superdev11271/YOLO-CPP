@@ -7,6 +7,32 @@ namespace {
 inline float clampf(const float v, const float lo, const float hi) {
     return std::max(lo, std::min(hi, v));
 }
+
+inline void drawBoxWithLabel(cv::Mat& image, const cv::Rect& box, const std::string& label, const cv::Scalar& color) {
+    cv::rectangle(image, box, color, 2);
+
+    int baseline = 0;
+    const cv::Size ts = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, 0.5, 1, &baseline);
+    const int pad = 4;
+    const int label_w = ts.width + 2 * pad;
+    const int label_h = ts.height + 2 * pad;
+    const int label_x = std::max(0, std::min(box.x, image.cols - label_w));
+    const int top_y0 = box.y - label_h;
+    const int label_y = (top_y0 >= 0) ? top_y0 : std::min(image.rows - label_h, box.y + 4);
+
+    cv::rectangle(image,
+                  cv::Point(label_x, label_y),
+                  cv::Point(label_x + label_w, label_y + label_h),
+                  color,
+                  -1);
+    cv::putText(image,
+                label,
+                cv::Point(label_x + pad, label_y + pad + ts.height - 2),
+                cv::FONT_HERSHEY_SIMPLEX,
+                0.5,
+                cv::Scalar(0, 0, 0),
+                1);
+}
 }
 
 YOLO::YOLO(const std::string& engine_path, float conf_thres, float iou_thres)
@@ -238,7 +264,7 @@ void YOLO::PostProcess(std::vector<SegObject>& results)
         cv::Rect2f box(static_cast<float>(r.x), static_cast<float>(r.y),
                       static_cast<float>(r.width), static_cast<float>(r.height));
 
-        cv::Mat coeff = mask_coeffs_list[idx];      // [1, mask_dim]
+        const cv::Mat& coeff = mask_coeffs_list[idx];  // [1, mask_dim]
         cv::Mat matmul_res = coeff * protos;        // [1, mh*mw]
         cv::Mat mask_mat = matmul_res.reshape(1, mh);  // [mh, mw]
         const int x = std::max(0, static_cast<int>(box.x * mw / input_w));
@@ -288,6 +314,11 @@ void YOLO::PostProcess(std::vector<SegObject>& results)
 
 void YOLO::PostProcess(ClsResult& result) {
     const float* output = static_cast<const float*>(getOutputData(0));
+    if (output == nullptr || m_output_shape.empty() || m_output_shape.back() <= 0) {
+        result = {-1, 0.f};
+        return;
+    }
+
     const int num_classes = m_output_shape.back();
     int max_class = 0;
     float max_score = output[0];
@@ -331,7 +362,7 @@ std::vector<SegObject> YOLO::segment(const cv::Mat& image) {
 //----------------------------------------------------------------------------------------
 
 ClsResult YOLO::classify(const cv::Mat& image) {
-    ClsResult out;
+    ClsResult out{-1, 0.f};
     cv::Mat blob;
     PreProcessCls(image, blob);
     const size_t input_size = blob.total() * blob.elemSize();
@@ -346,26 +377,12 @@ ClsResult YOLO::classify(const cv::Mat& image) {
 
 cv::Mat YOLO::plot(const cv::Mat& image, const std::vector<DetObject>& results) const {
     cv::Mat out = image.clone();
-    cv::Scalar color(0, 255, 0);
+    const cv::Scalar color(0, 255, 0);
     for (const auto& d : results) {
-        cv::rectangle(out, d.box, color, 2);
         char conf_buf[16];
         snprintf(conf_buf, sizeof(conf_buf), "%.2f", d.conf);
-        std::string label = "id:" + std::to_string(d.id) + "(" + conf_buf + ")";
-        int baseline = 0;
-        cv::Size ts = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, 0.5, 1, &baseline);
-        const int pad = 4;
-        int label_w = ts.width + 2 * pad;
-        int label_h = ts.height + 2 * pad;
-        int label_x = std::max(0, std::min(static_cast<int>(d.box.x), image.cols - label_w));
-        int top_y0 = static_cast<int>(d.box.y) - label_h;
-        int label_y;
-        if (top_y0 >= 0)
-            label_y = top_y0;
-        else
-            label_y = std::min(image.rows - label_h, static_cast<int>(d.box.y) + 4);
-        cv::rectangle(out, cv::Point(label_x, label_y), cv::Point(label_x + label_w, label_y + label_h), color, -1);
-        cv::putText(out, label, cv::Point(label_x + pad, label_y + pad + ts.height - 2), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 0, 0), 1);
+        const std::string label = "id:" + std::to_string(d.id) + "(" + conf_buf + ")";
+        drawBoxWithLabel(out, d.box, label, color);
     }
     return out;
 }
@@ -388,24 +405,10 @@ cv::Mat YOLO::plot(const cv::Mat& img, const std::vector<SegObject>& results) co
         }
     }
     for (const auto& d : results) {
-        cv::rectangle(out, d.box, cv::Scalar(0, 255, 0), 2);
         char conf_buf[16];
         snprintf(conf_buf, sizeof(conf_buf), "%.2f", d.conf);
-        std::string label = "id:" + std::to_string(d.id) + "(" + conf_buf + ")";
-        int baseline = 0;
-        cv::Size ts = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, 0.5, 1, &baseline);
-        const int pad = 4;
-        int label_w = ts.width + 2 * pad;
-        int label_h = ts.height + 2 * pad;
-        int label_x = std::max(0, std::min(static_cast<int>(d.box.x), out.cols - label_w));
-        int top_y0 = static_cast<int>(d.box.y) - label_h;
-        int label_y;
-        if (top_y0 >= 0)
-            label_y = top_y0;
-        else
-            label_y = std::min(out.rows - label_h, static_cast<int>(d.box.y) + 4);
-        cv::rectangle(out, cv::Point(label_x, label_y), cv::Point(label_x + label_w, label_y + label_h), cv::Scalar(0, 255, 0), -1);
-        cv::putText(out, label, cv::Point(label_x + pad, label_y + pad + ts.height - 2), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 0, 0), 1);
+        const std::string label = "id:" + std::to_string(d.id) + "(" + conf_buf + ")";
+        drawBoxWithLabel(out, d.box, label, cv::Scalar(0, 255, 0));
     }
     return out;
 }
