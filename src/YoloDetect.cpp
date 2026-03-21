@@ -4,110 +4,131 @@
 #include <cstdio>
 
 YoloDetect::YoloDetect(const std::string& engine_path, float conf_thres, float iou_thres)
-    : TrtInfer(engine_path), conf_thres(conf_thres), iou_thres(iou_thres) {
-    std::vector<int> shape = getInputShape(0);
-    input_height    = shape[2];
-    input_width     = shape[3];
+    : TrtInfer(engine_path), m_conf_threshold(conf_thres), m_iou_threshold(iou_thres) 
+{
+    m_input_shape   = getInputShape(0);
+    m_output_shape  = getOutputShape(0);
 }
 //----------------------------------------------------------------------------------------
-cv::Mat YoloDetect::preprocess(const cv::Mat& image) {
-    cv::Mat img =   image.clone();
-    int h       =   img.rows;
-    int w       =   img.cols;
-    float r     =   std::min(static_cast<float>(input_height) / h, static_cast<float>(input_width) / w);
-    int new_w   =   static_cast<int>(std::round(w * r));
-    int new_h   =   static_cast<int>(std::round(h * r));
-    float dw    =   (input_width - new_w) / 2.f;
-    float dh    =   (input_height - new_h) / 2.f;
-    
-    cv::resize(img, img, cv::Size(new_w, new_h), 0, 0, cv::INTER_LINEAR);
-    
-    int top     =   static_cast<int>(std::round(dh - 0.1f));
-    int bottom  =   static_cast<int>(std::round(dh + 0.1f));
-    int left    =   static_cast<int>(std::round(dw - 0.1f));
-    int right   =   static_cast<int>(std::round(dw + 0.1f));
 
-    img_height  =   image.rows;
-    img_width   =   image.cols;
-    pad_left    =   left;
-    pad_top     =   top;
+void YoloDetect::PreProcess(const cv::Mat& img, cv::Mat& out)
+{
+    int h =         img.rows;
+    int w =         img.cols;
+    m_orig_shape =  {h, w};
+    int input_h =   m_input_shape[2];
+    int input_w =   m_input_shape[2];
+    float r =       std::min(static_cast<float>(input_h) / h, static_cast<float>(input_w) / w);
+    int new_w =     static_cast<int>(std::round(w * r));
+    int new_h =     static_cast<int>(std::round(h * r));
+    float dw =      (input_w - new_w) / 2.f;
+    float dh =      (input_h - new_h) / 2.f;
 
-    cv::copyMakeBorder(img, img, top, bottom, left, right, cv::BORDER_CONSTANT, cv::Scalar(114, 114, 114));
-    return cv::dnn::blobFromImage(img, 1.0 / 255.0, cv::Size(input_width, input_height),
-                                  cv::Scalar(0, 0, 0), true, false, CV_32F);
+    cv::resize(img, out, cv::Size(new_w, new_h), 0, 0, cv::INTER_LINEAR);
+
+    int top =       static_cast<int>(std::round(dh - 0.1f));
+    int bottom =    static_cast<int>(std::round(dh + 0.1f));
+    int left =      static_cast<int>(std::round(dw - 0.1f));
+    int right =     static_cast<int>(std::round(dw + 0.1f));
+
+    cv::copyMakeBorder(out, out, top, bottom, left, right, cv::BORDER_CONSTANT, cv::Scalar(114, 114, 114));
+    cv::dnn::blobFromImage(out, out, 1.0 / 255.0, cv::Size(input_w, input_h), cv::Scalar(), true, false, CV_32F);
+
+    return;
 }
 //----------------------------------------------------------------------------------------
-std::vector<DetObject> YoloDetect::postprocess() {
-    void* out_ptr       =   getOutputData(0);
-    std::vector<int> out_shape = getOutputShape(0);
-    const float* output =   static_cast<const float*>(out_ptr);
-    int num_channels    =   out_shape[1];
-    int num_rows        =   out_shape[2];
-    float gain          =   std::min(static_cast<float>(input_height) / img_height, 
-                                                static_cast<float>(input_width) / img_width);
-    std::vector<cv::Rect2d> boxes;
+
+void YoloDetect::PostProcess(std::vector<DetObject>& results) {
+    int out_h           =   m_orig_shape[0];
+    int out_w           =   m_orig_shape[1];
+    int input_h         =   m_input_shape[2];
+    int input_w         =   m_input_shape[2];
+    
+    float gain          =   std::min(static_cast<float>(input_h) / out_h, static_cast<float>(input_w) / out_w);
+    float pad_x         =   (input_w - out_w * gain) / 2.f;
+    float pad_y         =   (input_h - out_h * gain) / 2.f;
+
+    int num_channels    =   m_output_shape[1];
+    int num_boxes       =   m_output_shape[2];
+    float* output       =   static_cast<float*>(getOutputData(0));
+    
+    std::vector<cv::Rect>   bboxes;
     std::vector<float>      scores;
     std::vector<int>        class_ids;
     
-    scores.reserve(num_rows);
-    class_ids.reserve(num_rows);
-    boxes.reserve(num_rows);
+    scores.reserve(num_boxes);
+    class_ids.reserve(num_boxes);
+    bboxes.reserve(num_boxes);
 
-    for (int i = 0; i < num_rows; ++i) {
-        float max_score = 0.f;
-        int max_class = 0;
+    for (int i = 0; i < num_boxes; ++i) {
+        float   max_score = 0.f;
+        int     max_class = 0;
         for (int c = 4; c < num_channels; ++c) {
-            float v = output[c * num_rows + i];
+            float v = output[c * num_boxes + i];
             if (v > max_score) {
                 max_score = v;
                 max_class = c - 4;
             }
         }
-        if (max_score < conf_thres) continue;
+        if (max_score < m_conf_threshold) continue;
 
-        float cx    = output[0 * num_rows + i] - pad_left;
-        float cy    = output[1 * num_rows + i] - pad_top;
-        float bw    = output[2 * num_rows + i];
-        float bh    = output[3 * num_rows + i];
-        float left  = (cx - bw / 2.f) / gain;
-        float top   = (cy - bh / 2.f) / gain;
-        float width = bw / gain;
-        float height = bh / gain;
+        float cx    = output[0 * num_boxes + i] - pad_x;
+        float cy    = output[1 * num_boxes + i] - pad_y;
+        float bw    = output[2 * num_boxes + i];
+        float bh    = output[3 * num_boxes + i];
+
+        float x1    = (cx - bw / 2.f) / gain;
+        float y1    = (cy - bh / 2.f) / gain;
+        float x2    = x1 + bw / gain;
+        float y2    = y1 +  bh / gain;
+
+        x1   = std::max(0.f, std::min(static_cast<float>(out_w), x1));
+        y1   = std::max(0.f, std::min(static_cast<float>(out_h), y1));
+        x2   = std::max(0.f, std::min(static_cast<float>(out_w), x2));
+        y2   = std::max(0.f, std::min(static_cast<float>(out_h), y2));
 
         class_ids.push_back(max_class);
         scores.push_back(max_score);
-        boxes.push_back(cv::Rect2f(left, top, width, height));
+        bboxes.push_back(cv::Rect(x1, y1, x2 - x1, y2 - y1));
     }
 
     std::vector<int> indices;
-    cv::dnn::NMSBoxes(boxes, scores, conf_thres, iou_thres, indices);
+    cv::dnn::NMSBoxes(bboxes, scores, m_conf_threshold, m_iou_threshold, indices);
 
-    std::vector<DetObject> result;
-    result.reserve(indices.size());
+    results.reserve(indices.size());
     for (int idx : indices) {
-        result.push_back({boxes[idx], class_ids[idx], scores[idx]});
+        DetObject   obj;
+        obj.id      = class_ids[idx];
+        obj.conf    = scores[idx];
+        obj.box     = bboxes[idx];
+        results.push_back(obj);
     }
-    return result;
+    return;
 }
 //----------------------------------------------------------------------------------------
+
 std::vector<DetObject> YoloDetect::predict(const cv::Mat& image) {
-    cv::Mat blob            = preprocess(image);
+    std::vector<DetObject> out;
+    cv::Mat blob;
+    PreProcess(image, blob);
     const size_t input_size = blob.total() * blob.elemSize();
     if (!setInputData(0, blob.ptr<float>(), input_size))
-        return {};
+        return out;
     if (!infer())
-        return {};
-    return postprocess();
+        return out;
+    PostProcess(out);
+    return out;
 }
 //----------------------------------------------------------------------------------------
+
 cv::Mat YoloDetect::plot(const cv::Mat& image, const std::vector<DetObject>& detections) const {
     cv::Mat out = image.clone();
     cv::Scalar color(0, 255, 0);
     for (const auto& d : detections) {
-        cv::rectangle(out, cv::Rect(d.box), color, 2);
+        cv::rectangle(out, d.box, color, 2);
         char conf_buf[16];
         snprintf(conf_buf, sizeof(conf_buf), "%.2f", d.conf);
-        std::string label = std::string(CLASS_NAMES[d.class_id]) + ": " + conf_buf;
+        std::string label = std::string(CLASS_NAMES[d.id]) + ": " + conf_buf;
         int baseline = 0;
         cv::Size ts = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, 0.5, 1, &baseline);
         const int pad = 4;

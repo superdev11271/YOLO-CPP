@@ -6,9 +6,9 @@
 #include <string>
 
 struct DetObject {
-    cv::Rect2f  box;
-    int         class_id;
+    int         id;
     float       conf;
+    cv::Rect  box;
 };
 
 class YoloDetect : public TrtInfer {
@@ -18,17 +18,15 @@ public:
     cv::Mat                 plot(const cv::Mat& image, const std::vector<DetObject>& detections) const;
 
 private:
-    cv::Mat                 preprocess(const cv::Mat& image);
-    std::vector<DetObject>  postprocess();
+    void                    PreProcess(const cv::Mat& img, cv::Mat& out);
+    void                    PostProcess(std::vector<DetObject>& results);
 
-    float               conf_thres;
-    float               iou_thres;
-    int                 input_height;
-    int                 input_width;
-    int                 img_height;
-    int                 img_width;
-    int                 pad_left;
-    int                 pad_top;
+private:
+    float                   m_conf_threshold;
+    float                   m_iou_threshold;
+    std::vector<int>        m_input_shape;
+    std::vector<int>        m_output_shape;
+    std::vector<int>        m_orig_shape;
     static constexpr const char* CLASS_NAMES[80] = {
         "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train",
         "truck", "boat", "traffic light", "fire hydrant", "stop sign",
