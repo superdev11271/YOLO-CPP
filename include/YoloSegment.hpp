@@ -2,8 +2,13 @@
 
 #include "TrtInfer.hpp"
 #include <opencv2/opencv.hpp>
-#include <vector>
+#include <opencv2/dnn.hpp>
+#include <algorithm>
+#include <cstring>
 #include <string>
+#include <vector>
+#include <cstdio>
+#include <cmath>
 
 inline const std::vector<std::string> CLASS_NAMES = {
     "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train",
@@ -22,29 +27,28 @@ inline const std::vector<std::string> CLASS_NAMES = {
 };
 
 struct SegObject {
-    cv::Rect2f  box;
-    cv::Mat     mask;
-    int         class_id;
+    int         id;
     float       conf;
+    cv::Rect    box;
+    cv::Mat     mask;
 };
 
 class YoloSegment : public TrtInfer {
 public:
     YoloSegment(const std::string& engine_path, float conf_threshold = 0.25f, float iou_threshold = 0.7f);
-    cv::Mat                 preprocess(const cv::Mat& img);
-    std::vector<SegObject>  postprocess();
     std::vector<SegObject>  predict(const cv::Mat& img);
     cv::Mat                 plot(const cv::Mat& img, const std::vector<SegObject>& results);
 
-    int                     getInputH() const { return m_input_h; }
-    int                     getInputW() const { return m_input_w; }
+private:
+    void                    PreProcess(const cv::Mat& img, cv::Mat& out);
+    void                    PostProcess(std::vector<SegObject>& results);
+    void                    scaleMask(const cv::Mat& mask, cv::Mat& out, int in_h, int in_w, int out_h, int out_w);
 
 private:
     float                   m_conf_threshold;
     float                   m_iou_threshold;
-    int                     m_input_h;
-    int                     m_input_w;
+    std::vector<int>        m_input_shape;
+    std::vector<int>        m_output_shape;
     std::vector<int>        m_orig_shape;
 
-    static cv::Mat          scaleMask(const cv::Mat& mask, int in_h, int in_w, int out_h, int out_w);
 };
