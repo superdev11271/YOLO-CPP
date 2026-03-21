@@ -19,4 +19,5 @@ private:
     ClsResult    PostProcess();
 
     std::vector<int> m_input_shape;
+    std::vector<int> m_output_shape;
 };
