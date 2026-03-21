@@ -3,13 +3,9 @@
 #include <NvInferPlugin.h>
 #include <NvInfer.h>
 #include <unordered_map>
-#include <algorithm>
 #include <iostream>
-#include <cstring>
-#include <fstream>
+#include <string>
 #include <vector>
-#include <chrono>
-#include <stdexcept>
 
 #define ENGINE_PROFILE 0
 #define WARMUP_CNT 10
@@ -41,11 +37,15 @@ private:
     std::vector<void*>          output_host_ptrs;
     std::vector<size_t>         input_type_bytes;
     std::vector<size_t>         output_type_bytes;
-    std::unordered_map<std::string, int> nameToIndex;
+    std::unordered_map<std::string, int> input_name_to_index;
+    std::unordered_map<std::string, int> output_name_to_index;
 
-private:
+    void                        releaseResources() noexcept;
+    int                         getInputIndex(const std::string& name) const;
+    int                         getOutputIndex(const std::string& name) const;
+
     std::vector<int>            dimsToVector(const nvinfer1::Dims& dims) const;
-    nvinfer1::Dims              vectorToDims(const std::vector<int> vector) const;
+    nvinfer1::Dims              vectorToDims(const std::vector<int>& vector) const;
     size_t                      get_size_by_dims(const nvinfer1::Dims& dims) const;
     bool                        isDynamic(const nvinfer1::Dims dims) const;
     bool                        isDimsInRange(const nvinfer1::Dims& dims, const nvinfer1::Dims& minDims, const nvinfer1::Dims& maxDims) const;
@@ -53,22 +53,24 @@ private:
     size_t                      type_to_size(const nvinfer1::DataType& type) const;
 
 public:
-    TrtInfer(const std::string engine_path);
+    TrtInfer(const std::string& engine_path);
     virtual ~TrtInfer();
+    TrtInfer(const TrtInfer&) = delete;
+    TrtInfer& operator=(const TrtInfer&) = delete;
     int                         getNumInputs() const;
     int                         getNumOutputs() const;
     std::string                 getInputName(int index) const;
     std::string                 getOutputName(int index) const;
     std::vector<int>            getInputShape(int index) const;
-    std::vector<int>            getInputShape(const std::string name) const;
+    std::vector<int>            getInputShape(const std::string& name) const;
     std::vector<int>            getOutputShape(int index) const;
-    std::vector<int>            getOutputShape(const std::string name) const;
-    bool                        setInputShape(int index, const std::vector<int> shape);
-    bool                        setInputShape(const std::string name, const std::vector<int> shape);
+    std::vector<int>            getOutputShape(const std::string& name) const;
+    bool                        setInputShape(int index, const std::vector<int>& shape);
+    bool                        setInputShape(const std::string& name, const std::vector<int>& shape);
     bool                        setInputData(int index, void* data, size_t size);
-    bool                        setInputData(const std::string name, void* data, size_t size);
+    bool                        setInputData(const std::string& name, void* data, size_t size);
     void*                       getOutputData(int index);
-    void*                       getOutputData(const std::string name);
+    void*                       getOutputData(const std::string& name);
     bool                        isInputDynamic(int index) const;
     bool                        isInputDynamic(const std::string& name) const;
     bool                        infer();
